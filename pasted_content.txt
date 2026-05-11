@@ -1,0 +1,133 @@
+import telebot
+import requests
+from telebot import types
+
+# =========================
+# CONFIG
+# =========================
+
+TOKEN = "8636782650:AAG-5zeZojtFW_qPvmVbAtvElFNTWnsqHYM"
+GROQ_API_KEY = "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"
+
+bot = telebot.TeleBot(TOKEN)
+
+# =========================
+# MEMORY (ذاكرة المحادثة)
+# =========================
+
+user_memory = {}
+
+def get_memory(user_id):
+    if user_id not in user_memory:
+        user_memory[user_id] = []
+    return user_memory[user_id]
+
+# =========================
+# GROQ AI
+# =========================
+
+def ask_ai(user_id, prompt):
+
+    memory = get_memory(user_id)
+
+    memory.append({"role": "user", "content": prompt})
+
+    # نحدد آخر 10 رسائل فقط
+    memory = memory[-10:]
+
+    url = "https://api.groq.com/openai/v1/chat/completions"
+
+    headers = {
+        "Authorization": f"Bearer {GROQ_API_KEY}",
+        "Content-Type": "application/json"
+    }
+
+    data = {
+        "model": "llama-3.3-70b-versatile",
+        "messages": [
+            {
+                "role": "system",
+                "content": "أنت ChatGPT مساعد ذكي، تجيب بالعربية بشكل واضح ومفيد."
+            }
+        ] + memory
+    }
+
+    try:
+        res = requests.post(url, json=data, headers=headers, timeout=30)
+        result = res.json()
+
+        answer = result["choices"][0]["message"]["content"]
+
+        memory.append({"role": "assistant", "content": answer})
+        user_memory[user_id] = memory
+
+        return answer
+
+    except Exception as e:
+        return f"❌ خطأ: {e}"
+
+# =========================
+# START MENU
+# =========================
+
+@bot.message_handler(commands=['start'])
+def start(message):
+
+    kb = types.InlineKeyboardMarkup()
+
+    kb.add(
+        types.InlineKeyboardButton("🤖 ابدأ الدردشة", callback_data="chat"),
+        types.InlineKeyboardButton("🧠 وضع البرمجة", callback_data="code")
+    )
+
+    kb.add(
+        types.InlineKeyboardButton("🧹 مسح الذاكرة", callback_data="clear")
+    )
+
+    bot.send_message(
+        message.chat.id,
+        "🤖 أهلاً بك في ChatGPT Bot\nاختر وضعك 👇",
+        reply_markup=kb
+    )
+
+# =========================
+# CALLBACKS
+# =========================
+
+@bot.callback_query_handler(func=lambda call: True)
+def callback(call):
+
+    user_id = call.from_user.id
+
+    if call.data == "chat":
+        bot.send_message(call.message.chat.id, "✍️ اكتب سؤالك الآن")
+
+    elif call.data == "code":
+        bot.send_message(call.message.chat.id, "💻 وضع البرمجة مفعل، اسأل أي سؤال برمجي")
+
+    elif call.data == "clear":
+        user_memory[user_id] = []
+        bot.send_message(call.message.chat.id, "🧹 تم مسح الذاكرة")
+
+# =========================
+# CHAT HANDLER
+# =========================
+
+@bot.message_handler(func=lambda message: True)
+def chat(message):
+
+    user_id = message.from_user.id
+
+    bot.send_chat_action(message.chat.id, "typing")
+
+    reply = ask_ai(user_id, message.text)
+
+    bot.send_message(message.chat.id, reply)
+
+# =========================
+# RUN
+# =========================
+
+print("🤖 CHATGPT BOT RUNNING...")
+
+bot.infinity_polling()
